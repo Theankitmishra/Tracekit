@@ -189,6 +189,24 @@ class TestOnRealSigner(ac.Contract, ac.OnReal, unittest.TestCase):
             out = self.echo(TracekitAgents(down, {**self.d.run(), "fail_modes": {"default": "open"}}))
         self.assertEqual((out["ran"], out["seen"], out["continued"]), (["echo"], "hi", True))
 
+    def test_signer_unreachable_follows_the_fail_mode_of_the_tools_class(self):
+        down = Client(os.path.join(ac.tmpdir(self), "none.sock"))
+        self.addCleanup(down.close)
+        tk = TracekitAgents(down, {**self.d.run(), "fail_modes": {"default": "closed", "shell": "open"}})
+        shell = ShellTool(executor=lambda req: ac.RAN.append("shell") or "ran")
+        call = ResponseFunctionShellToolCall(id="sh_1", call_id="sh-1", type="shell_call", status="completed",
+                                             action={"commands": ["ls"]})
+        a = Agent(name="contract", model=StubModel(call), tools=[tk.tool(shell)])
+        ac.RAN.clear()
+        with self.assertWarns(UserWarning):
+            res = Runner.run_sync(a, "go", context={}, hooks=tk)
+        self.assertEqual((ac.RAN, res.new_items[1].output), (["shell"], "ran"))
+        ac.RAN.clear()
+        with self.assertWarns(UserWarning):
+            out = self.echo(tk)
+        self.refused(out, "signer unavailable")
+        self.assertEqual(ac.RAN, [])
+
     def test_closed_run_refuses_the_call(self):
         self.client.close_run(dict(self.d.run()))
         out = self.echo(TracekitAgents(self.d.signer, {**self.d.run(), "fail_modes": {"default": "open"}}))

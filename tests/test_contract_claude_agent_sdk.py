@@ -187,6 +187,19 @@ class TestOnRealSigner(ac.Contract, ac.OnReal, unittest.TestCase):
         self.d.options.hooks = cas.tracekit_hooks(down, {**self.d.run(), "fail_modes": {"default": "open"}})
         self.assertEqual(self.d.call("echo", {"text": "hi"}, "call-2")["ran"], ["echo"])
 
+    def test_signer_unreachable_follows_the_fail_mode_of_the_tools_class(self):
+        def Bash(command: str) -> str:
+            ac.RAN.append("Bash")
+            return "ran"
+        down = Client(os.path.join(ac.tmpdir(self), "none.sock"))
+        self.addCleanup(down.close)
+        self.d.options.hooks = cas.tracekit_hooks(
+            down, {**self.d.run(), "fail_modes": {"default": "closed", "shell": "open"}})
+        with mock.patch.object(ac, "TOOLS", [*ac.TOOLS, Bash]):
+            out = self.d.call("Bash", {"command": "ls"})
+        self.assertEqual((out["ran"], out["seen"], out["is_error"]), (["Bash"], "ran", False))
+        self.refused(self.d.call("echo", {"text": "hi"}, "call-2"), "signer unavailable")
+
     def test_a_refusal_blocks_even_when_the_run_fails_open(self):
         self.client.close_run(dict(self.d.run()))
         self.d.options.hooks = cas.tracekit_hooks(self.d.signer, {**self.d.run(), "fail_modes": {"default": "open"}})
